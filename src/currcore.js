@@ -133,7 +133,7 @@ function currOn(s){ return (s === 'math' ? S.mathMode : (S.modes || {})[s]) !== 
 function mathCurrOn(){ return currOn('math'); }
 function lessonById(id){ return ALL_L.find(l => l.id === id); }
 function currentLesson(s = 'math'){ const c = curr(s), u = CURRS[s].units[c.unit]; return u ? u.lessons[c.lesson] : null; }
-function currLabel(s = 'math'){ const c = curr(s), u = CURRS[s].units[c.unit]; if (!u) return `${josa(CURRS[s].title.replace(/ \(.*\)$/, ''), '을', '를')} 모두 끝냈어요!`; return c.test ? `${unitTag(u)} ${u.name} · 단원 평가` : `${unitTag(u)} ${u.name} · ${c.lesson + 1}차시`; }
+function currLabel(s = 'math'){ const c = curr(s), u = CURRS[s].units[c.unit]; if (!u) return `${josa(CURRS[s].title.replace(/ \(.*\)$/, ''), '을', '를')} 모두 끝냈어요!`; return c.test ? `${unitTag(u)} ${u.name} · ${c.prep ? '평가 준비 연습' : '단원 평가'}` : `${unitTag(u)} ${u.name} · ${c.lesson + 1}차시`; }
 function lessonQ(l){ const q = LESSON_GEN[l.id](); q.subj = l.subj; q.lesson = l.id; if (!q.say) q.say = q.prompt; return q; }
 /* 기초 복습: 지금 코스보다 한 학기 앞 내용 (초1 2학기 코스면 초1 1학기, 초2 1학기 코스면 초1 2학기) */
 function baseGen(s, n){
@@ -155,6 +155,14 @@ function genCurriculum(s, n){
   if (!u) return baseGen(s, n);
   const used = new Set(), out = [];
   const add = q => { if (q && !used.has(q.key)) { used.add(q.key); out.push(q); return true; } return false; };
+  if (c.test && c.prep) {
+    // 12/7 평가 준비 연습: 평가에서 틀린 차시 60% + 이 단원 다른 차시 (판정은 '연습', 다음 판이 다시 평가)
+    const miss = (c.prep.l || []).map(id => u.lessons.find(l => l.id === id)).filter(l => l && LESSON_GEN[l.id]);
+    const all = u.lessons.filter(l => LESSON_GEN[l.id]), want = Math.max(8, Math.min(n, 12));
+    let g = 0; if (miss.length) while (out.length < Math.round(want * .6) && g++ < 300) add(lessonQ(pick(miss)));
+    g = 0; while (out.length < want && g++ < 300) add(lessonQ(pick(all)));
+    return shuffle(out);
+  }
   if (c.test) {
     let g = 0; while (out.length < 12 && g++ < 400) { const l = u.lessons[out.length % u.lessons.length]; const q = lessonQ(l); q.unitTest = true; add(q); }
     return out;
@@ -207,24 +215,48 @@ function lectureDayUsed(d = day()){
   if (lecturesWatchedOn() > 0) return true;
   return !!(d.lec && d.lec.s);
 }
+/* 단원 평가 몇 번째 도전인지 (12/7). 예전 기록엔 testTry가 없어서 맨 뒤에 이어진 같은 단원 '떨어짐' 수로 */
+function testTryOf(s){ const c = curr(s); if (!c.test) return 0; if (c.testTry != null) return c.testTry;
+  let n = 0; for (let i = c.tests.length - 1; i >= 0; i--) { const x = c.tests[i]; if (x.unit !== c.unit || x.pass) break; n++; } return n; }
+function testNeed(tries){ return tries >= 3 ? 0 : tries === 2 ? .7 : .8; }
+function testGoalText(s){ const tr = testTryOf(s) + 1;
+  return tr >= 3 ? '이번엔 끝까지 풀기만 하면 끈기 메달을 받아요 🏅' : tr === 2 ? '12문제 중 9문제를 한 번에 맞히면 메달을 받아요 🏅' : '12문제 중 10문제를 한 번에 맞히면 메달을 받아요 🏅'; }
 /* 판이 끝났을 때 진도 판정 */
 function judgeCurriculum(b){
   const s = b.cur.subj || 'math', C = CURRS[s], c = curr(s), u = C.units[c.unit]; if (!u || !b.cur) return null;
   // 판을 만든 뒤에 엄마가 진도를 옮겼으면 판정하지 않는다
+  if (b.cur.prep) {
+    if (b.cur.unit !== c.unit || !c.test) return null;
+    const right = b.cur.items.filter(x => x.first).length, rate = right / (b.cur.items.length || 1);
+    c.prep = null;
+    return { subj:s, prep:true, pass:true, rate:Math.round(rate * 100) / 100, unitIdx:C.units.indexOf(u) };
+  }
   if (b.cur.unit !== c.unit || (!b.cur.test && b.cur.lesson !== (u.lessons[c.lesson] || {}).id) || !!b.cur.test !== !!c.test) return null;
   const qs = b.cur.items; const right = qs.filter(x => x.first).length, total = qs.length || 1, rate = right / total;
   const t = todayKey(), nm = SUBJ_NAME[s];
   if (b.cur.test) {
-    const pass = rate >= .8; c.tests.push({ unit:c.unit, rate:Math.round(rate * 100), date:t, pass });
-    if (pass) { c.medals.push({ unit:c.unit, date:t }); c.unit++; c.lesson = 0; c.test = false; notify('oppa', `🏅 재윤이가 ${nm} ${unitTag(u)} 평가를 통과했어요 (${Math.round(rate * 100)}점)`); notify('mom', `🏅 재윤이가 ${nm} ${unitTag(u)} "${u.name}" 평가를 통과했어요`);
+    // 12/7 재도전 사다리 (실제 기록: 영어 평가 1단원 5번 연속 떨어짐, 시뮬레이션에선 10번):
+    // 첫 도전 80% → 떨어지면 다음 판은 틀린 차시 연습 → 두 번째 70% → 또 떨어지면 연습 → 세 번째 도전은 점수와 상관없이 '끈기 메달'로 넘어감
+    // (헷갈린 문제는 오답 목록·복습 판·'헷갈렸던 것 한 번 더'에 남아서 계속 나와요)
+    const tries = testTryOf(s) + 1, need = testNeed(tries), grit = tries >= 3 && rate < .8;
+    const pass = rate >= need; c.tests.push({ unit:c.unit, rate:Math.round(rate * 100), date:t, pass, tries });
+    if (!pass) {
+      const missL = [...new Set(qs.filter(x => !x.first && x.l).map(x => x.l))];
+      c.testTry = tries; c.prep = { l:missL.length ? missL : u.lessons.map(l => l.id), d:t };
+    }
+    if (pass) { c.testTry = 0; c.prep = null;
+      if (grit) notify('oppa', `💪 재윤이가 ${nm} ${unitTag(u)} 평가를 ${tries}번째 도전에서 끈기 메달로 넘어갔어요 (${Math.round(rate * 100)}점). 헷갈린 문제는 복습 판에 계속 나와요`, 'grit');
+      c.medals.push({ unit:c.unit, date:t }); c.unit++; c.lesson = 0; c.test = false; notify('oppa', `🏅 재윤이가 ${nm} ${unitTag(u)} 평가를 통과했어요 (${Math.round(rate * 100)}점)`); notify('mom', `🏅 재윤이가 ${nm} ${unitTag(u)} "${u.name}" 평가를 통과했어요`);
       const nu = C.units[c.unit];
       if (nu && nu.course !== u.course) { const msg = `🎉 재윤이가 ${josa(u.course.title, '을', '를')} 모두 끝냈어요! 내일부터 ${nu.course.title} 시작${nu.course.ebs ? ` (EBS ${nu.course.ebs.name})` : ''}`; notify('mom', msg); notify('oppa', msg); }
       if (!C.units[c.unit]) { notify('mom', `🎉 재윤이가 ${josa(C.title, '을', '를')} 모두 끝냈어요! 이제 ${josa(nm, "은", "는")} 엄마 메뉴의 난이도대로 복습해요`); notify('oppa', `🎉 재윤이가 ${josa(C.title, '을', '를')} 모두 끝냈어요!`); } }
-    return { subj:s, test:true, pass, rate:Math.round(rate * 100) / 100, unitIdx:C.units.indexOf(u) };
+    return { subj:s, test:true, pass, grit: pass && grit, tries, rate:Math.round(rate * 100) / 100, unitIdx:C.units.indexOf(u) };
   }
   const l = u.lessons[c.lesson];
-  const pass = rate >= .7, prev = c.done[l.id] || {};
-  const passN = (prev.passN || 0) + (pass ? 1 : 0), need = S.pace === 'slow' ? 2 : 1;
+  // 12/7: 한 차시에서 계속 막히지 않게 (시뮬레이션: 영어 한 차시 9번). 두 번 못 넘으면 60%, 네 번째 판은 그냥 넘어감
+  const prev = c.done[l.id] || {}, fails = (prev.tries || 0) - (prev.passN || 0);
+  const pass = rate >= (fails >= 3 ? 0 : fails >= 2 ? .6 : .7);
+  const passN = (prev.passN || 0) + (pass ? 1 : 0), need = S.pace === 'slow' && fails < 2 ? 2 : 1;
   c.done[l.id] = { date:t, rate:Math.round(rate * 100), tries:(prev.tries || 0) + 1, pass, passN };
   if (pass && passN >= need) { if (c.lesson + 1 < u.lessons.length) c.lesson++; else c.test = true; }
   return { subj:s, test:false, pass, rate:Math.round(rate * 100) / 100, lessonId:l.id, unitIdx:C.units.indexOf(u) };
@@ -299,8 +331,9 @@ function makeCurrBoard(k, n){
     const take = many ? Math.min(isLec ? 2 : 6, Math.floor(n / 3)) : Math.min(isLec ? 1 : 3, Math.floor(n / 6));
     const old = takeDue(due, take); if (many && old.length > 3) qs.splice(qs.length - (old.length - 3));
     old.forEach((q, i) => qs.splice(Math.min(qs.length, 3 + i * 3), 0, q)); }
-  const cl = currentLesson(k);
-  return Object.assign(base, { qs, cur:{ subj:k, test:c.test, unit:c.unit, lesson: c.test || !cl ? null : cl.id, items:[], lec: isLec ? lec.n : null } });
+  const cl = currentLesson(k), prep = !!(c.test && c.prep);
+  if (prep) base.cardsSeen = true;
+  return Object.assign(base, { qs, cur:Object.assign({ subj:k, test:c.test && !prep, unit:c.unit, lesson: c.test || !cl ? null : cl.id, items:[], lec: isLec ? lec.n : null }, prep ? { prep:true, prepL:c.prep.l } : {}) });
 }
 function markLectureSeen(s, n, mins){
   const c = curr(s); c.seen[n] = { d:todayKey(), mins }; noteLecWatched(s, n, mins || 0);

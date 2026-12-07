@@ -163,7 +163,7 @@ function dayDetailHTML(k){
   const boards = BOARDS.filter(b => dy.boards[b.k] && (f === 'all' || f === b.k)).map(b => {
     const bo = dy.boards[b.k], n = bo.n || (bo.qs || []).length, res = bo.cur && bo.cur.result, l = bo.cur && bo.cur.lesson && lessonById(bo.cur.lesson);
     const uu = bo.cur && CURRS[bo.cur.subj] && CURRS[bo.cur.subj].units[bo.cur.unit];
-    const what = bo.cur ? (bo.cur.test ? (uu ? `${unitTag(uu)} ${uu.name} · 단원 평가` : '단원 평가') : l ? `${unitTag(l.unit)} ${l.li + 1}차시 · ${l.title}` : '') : b.k === 'rev' ? '전에 틀린 문제 다시 풀기' : '';
+    const what = bo.cur ? bo.cur.prep ? (uu ? `${unitTag(uu)} ${uu.name} · 평가 준비 연습` : '평가 준비 연습') : (bo.cur.test ? (uu ? `${unitTag(uu)} ${uu.name} · 단원 평가` : '단원 평가') : l ? `${unitTag(l.unit)} ${l.li + 1}차시 · ${l.title}` : '') : b.k === 'rev' ? '전에 틀린 문제 다시 풀기' : '';
     const logs = (bo.log || []).map(x => ({ k, board:b.k, t:x[0], a:x[1], w:x[2], r:x[3], s:x[4], subj:x[5] || b.k })).filter(x => !only || x.r !== 1);
     const firstN = (bo.log || []).filter(x => x[3] === 1).length;
     return `<div class="sboard"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="sbadge ${b.cls}">${b.badge}</span><b style="font-size:18px">${b.name}</b>

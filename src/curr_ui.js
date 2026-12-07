@@ -13,8 +13,12 @@ function lessonIntroHTML(b){
   if (b.cur.test) {
     const u = C.units[b.cur.unit];
     const rv = u.rev && ebsOn(s) && !c.seen[u.rev] && !lectureDayUsed() ? lectInfo(s, u.rev) : null;
-    return `<div class="lesson-card"><span class="eyebrow">${SUBJ_NAME[s]} ${unitTag(u)} ${esc(u.name)}</span><span class="disp" style="font-size:24px">단원 평가 도전!</span><span class="muted">12문제 중 10문제를 한 번에 맞히면 메달을 받아요 🏅</span>
+    return `<div class="lesson-card"><span class="eyebrow">${SUBJ_NAME[s]} ${unitTag(u)} ${esc(u.name)}</span><span class="disp" style="font-size:24px">단원 평가 ${testTryOf(s) ? `${testTryOf(s) + 1}번째 ` : ''}도전!</span><span class="muted">${testGoalText(s)}</span>
       ${rv ? `<button class="btn ghost small" data-a="lecopt" data-v="${s}|${u.rev}">📺 (골라 보기) EBS ${rv.no}강 ${esc(rv.desc)}</button>` : ''}</div>`;
+  }
+  if (b.cur.prep) {   // 12/7: 평가에서 아깝게 떨어진 다음 판 = 틀린 차시 위주 연습
+    const u = C.units[b.cur.unit], ls = (b.cur.prepL || []).map(id => lessonById(id)).filter(Boolean);
+    return `<div class="lesson-card"><span class="eyebrow">${SUBJ_NAME[s]} ${unitTag(u)} ${esc(u.name)}</span><span class="disp" style="font-size:23px">💪 평가 준비 연습</span><span class="muted" style="font-size:15px">${ls.length ? `헷갈렸던 "${esc(ls[0].title)}"${ls.length > 1 ? ` 외 ${ls.length - 1}개` : ''}를 연습해요. ` : ''}다음 판에서 다시 도전!</span></div>`;
   }
   const l = lessonById(b.cur.lesson);
   const lec = b.cur.lec ? lectInfo(s, b.cur.lec) : null, seenLec = lec && c.seen[b.cur.lec];
@@ -36,8 +40,10 @@ function lessonResultHTML(r0){
   const s = r0.subj || 'math', C = CURRS[s];
   const r = Object.assign({}, r0, { unit:C.units[r0.unitIdx], lesson:r0.lessonId ? lessonById(r0.lessonId) : null });
   if (r.test) return r.pass
-    ? `<div class="lesson-card won"><span style="font-size:54px">🏅</span><span class="disp" style="font-size:24px">${SUBJ_NAME[s]} ${unitTag(r.unit)} "${esc(r.unit.name)}" 통과!</span><span>${Math.round(r.rate * 100)}점! 다음 단원으로 가자!</span></div>`
-    : `<div class="lesson-card"><span class="disp" style="font-size:22px">${Math.round(r.rate * 100)}점! 아깝다</span><span>내일 한 번 더 도전하면 메달을 받을 수 있어!</span></div>`;
+    ? (r.grit ? `<div class="lesson-card won"><span style="font-size:54px">🏅</span><span class="disp" style="font-size:24px">${SUBJ_NAME[s]} ${unitTag(r.unit)} 끈기 메달!</span><span>${r.tries}번이나 도전했어! 정말 멋져. 다음 단원으로 가자!</span></div>`
+      : `<div class="lesson-card won"><span style="font-size:54px">🏅</span><span class="disp" style="font-size:24px">${SUBJ_NAME[s]} ${unitTag(r.unit)} "${esc(r.unit.name)}" 통과!</span><span>${Math.round(r.rate * 100)}점! 다음 단원으로 가자!</span></div>`)
+    : `<div class="lesson-card"><span class="disp" style="font-size:22px">${Math.round(r.rate * 100)}점! 아깝다</span><span>다음엔 헷갈린 것만 쏙쏙 연습하고, 그다음에 다시 도전하자!</span></div>`;
+  if (r.prep) return `<div class="lesson-card won"><span class="disp" style="font-size:22px">연습 끝! 💪</span><span>다음 ${SUBJ_NAME[s]} 판에서 ${unitTag(r.unit)} 평가 다시 도전!</span></div>`;
   const next = currentLesson(s), c = curr(s);
   if (r.pass && next && next.id === r.lesson.id && !c.test) return `<div class="lesson-card won"><span class="disp" style="font-size:22px">잘했어! "${esc(r.lesson.title)}"</span><span class="muted">내일 한 번 더 연습하면 다음 차시로 가요</span></div>`;
   return r.pass
@@ -219,7 +225,7 @@ VIEWS.leccheck = () => {
 };
 function afterLecture(opt){
   const b = RUN && RUN.b;
-  const next = !b || b.done ? 'home' : opt ? 'intro' : b.cur && !b.cur.test && b.idx === 0 ? 'lesson' : 'intro';
+  const next = !b || b.done ? 'home' : opt ? 'intro' : b.cur && !b.cur.test && b.cur.lesson && b.idx === 0 ? 'lesson' : 'intro';
   if (S.eyeBreak === false) return next === 'lesson' ? go('cards', { lesson:b.cur.lesson, fromBoard:true }) : next === 'intro' ? go('intro', RUN.k) : go('home');
   go('eyebreak', next);
 }

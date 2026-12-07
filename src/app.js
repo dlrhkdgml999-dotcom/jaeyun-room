@@ -861,7 +861,7 @@ function answer(val){
     markOpt(q.ans, 'right');
     if (RUN.tries === 0) { b.correct++; if (q.rev) reviewRight(q); }
     else addWrong(q, true);
-    if (b.cur && (q.lesson || q.unitTest) && !q.review11 && !q.rev) b.cur.items.push({ key:q.key, first:RUN.tries === 0 });
+    if (b.cur && (q.lesson || q.unitTest) && !q.review11 && !q.rev) b.cur.items.push({ key:q.key, first:RUN.tries === 0, l:q.lesson || null });
     logQ(b, q, RUN.tries === 0 ? 1 : 2);
     feedback(esc(pick(PRAISE_LINES)) + (q.eng ? ` <b>${esc(q.explain)}</b>` : ''), 'happy');
     funRight(RUN.tries === 0);
@@ -883,7 +883,7 @@ function answer(val){
   } else {
     RUN.locked = true;
     addWrong(q);
-    if (b.cur && (q.lesson || q.unitTest) && !q.review11 && !q.rev) b.cur.items.push({ key:q.key, first:false });
+    if (b.cur && (q.lesson || q.unitTest) && !q.review11 && !q.rev) b.cur.items.push({ key:q.key, first:false, l:q.lesson || null });
     logQ(b, q, 0);
     if (q.input === 'choice') markOpt(q.ans, 'right');
     if (q.input === 'numpad') { RUN.typed = String(q.ans); rerenderInput(); }
@@ -1419,7 +1419,7 @@ const ACT = {
     { const t = ebsUseApp() ? '📺 재윤이가 EBS 강의를 열지 못했어요. 태블릿에 EBS 초등 앱이 깔려 있고 로그인돼 있는지 확인해 주세요' : '📺 재윤이가 EBS 강의를 열지 못했어요. 태블릿 크롬에서 EBS 초등 로그인이 되어 있는지 확인해 주세요'; notify('mom', t, 'ebs'); notify('oppa', t, 'ebs'); }
     const b = RUN && RUN.b; if (b && b.cur) { b.lecSkip = true; save(); }
     speak('괜찮아! 엄마한테 알려 둘게. 오늘은 토리랑 개념을 배우자!');
-    if (w && !w.opt && b && b.cur && !b.done && !b.cur.test) return go('cards', { lesson:b.cur.lesson, fromBoard:true });
+    if (w && !w.opt && b && b.cur && !b.done && !b.cur.test && b.cur.lesson) return go('cards', { lesson:b.cur.lesson, fromBoard:true });
     if (RUN) return go('intro', RUN.k); go('home'); },
   ebstoggle(el){ const s = el.dataset.v; S.ebsOn = S.ebsOn || {}; S.ebsOn[s] = !ebsOn(s); save(); const y = scrollY; go('adult'); scrollTo(0, y); },
   mom(el){ playMom(el.dataset.v); },
@@ -1590,7 +1590,7 @@ document.addEventListener('change', async ev => {
   } else if (el.dataset.ch === 'revlesson') {
     REV.lesson = el.value; reviewQ(); const y = scrollY; go('adult'); scrollTo(0, y);
   } else if (el.dataset.ch === 'cjump') {
-    const s = el.dataset.v, [u, l, t] = el.value.split('|').map(Number); Sync.touch(s === 'math' ? 'curr' : 'currs'); const c = curr(s); c.unit = u; c.lesson = l; c.test = !!t; save(); toast(`${SUBJ_NAME[s]} 진도를 옮겼어요: ${currLabel(s)}`); const y = scrollY; go('adult'); scrollTo(0, y);
+    const s = el.dataset.v, [u, l, t] = el.value.split('|').map(Number); Sync.touch(s === 'math' ? 'curr' : 'currs'); const c = curr(s); c.unit = u; c.lesson = l; c.test = !!t; c.testTry = 0; c.prep = null; save(); toast(`${SUBJ_NAME[s]} 진도를 옮겼어요: ${currLabel(s)}`); const y = scrollY; go('adult'); scrollTo(0, y);
   } else if (el.dataset.ch === 'level') {
     S.level[el.dataset.v] = +el.value; save(); toast(`${{kor:'국어',math:'수학',eng:'영어'}[el.dataset.v]}: ${el.options[el.selectedIndex].text}로 바꿨어요`); const y = scrollY; go('adult'); scrollTo(0, y);
   } else if (el.dataset.ch === 'altime') { S.alarms.time[+el.dataset.v] = el.value; save(); }
