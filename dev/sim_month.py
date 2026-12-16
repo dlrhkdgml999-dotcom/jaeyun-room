@@ -18,13 +18,15 @@ async (acc) => {
     if (ov) {
       if (!ov.querySelector('[data-lecgo]')) log.errs.push(k + ': 강의 안내에 버튼 없음');
       if (!/팔 길이/.test(ov.textContent)) log.errs.push(k + ': 거리 안내 없음');
-      ov.remove(); LECW = { s:b.cur.subj, n:b.cur.lec, at:Date.now() - 28 * 60000, opt:false }; go('lecwait'); await sleep(3);
+      const xn = xlecDue(b) ? b.xlec : null;   // 12/16 오늘의 영상(보충)
+      ov.remove(); LECW = { s:b.cur.subj, n:xn || b.cur.lec, at:Date.now() - 28 * 60000, opt:!!xn, k:RUN.k }; go('lecwait'); await sleep(3);
       if (SCREEN !== 'lecwait') log.errs.push('lecwait 아님');
       ACT.lecdone({ dataset:{ sure:'1' } }); await sleep(3);
       if (SCREEN === 'leccheck') { ACT.lecwatched({ dataset:{ v:String(b.cur.lec) } }); await sleep(3); }
       if (SCREEN !== 'eyebreak') log.errs.push('강의 뒤 눈쉬기 아님 ' + SCREEN);
-      log.lec = { s:b.cur.subj, n:b.cur.lec };
+      log.lec = { s:b.cur.subj, n:xn || b.cur.lec, x:!!xn };
       ACT.eyedone({ dataset:{ v:document.querySelector('#eyedone').dataset.v } }); await sleep(3);
+      if (xn && SCREEN === 'intro') { ACT.begin(); await sleep(5); }
     }
     if (SCREEN === 'cards') { const l = lessonById(CARDS.lesson); CARDS.i = l.cards.length - 1; ACT.cardsdone(); await sleep(3); }
     let guard = 0;

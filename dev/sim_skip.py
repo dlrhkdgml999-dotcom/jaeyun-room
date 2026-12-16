@@ -30,7 +30,7 @@ async def main():
                 if log['errs']: s.issues.append((i + 1, log['errs'][:2]))
                 n = sum(1 for b in log['boards'].values() if b.get('lec'))
                 s.expect(n <= 1, f'D{i+1} 강의 두 편')
-                if log['lec']: lec[log['lec']['s']].append(log['lec']['n'])
+                if log['lec'] and not log['lec'].get('x'): lec[log['lec']['s']].append(log['lec']['n'])   # 12/16 오늘의 영상(한 번 더 보기·단원 평가 강의)은 진도 강의 순서 검사에서 뺌
                 if prev_kind == 'skip':
                     print(f"D{i+1:02d} 쉰 다음 날: 강의 {log['lec']} · 밀린 복습 {due0}개 · 판 {[k + ':' + str(b['n']) for k, b in log['boards'].items()]} · {log['prog']['math'][:22]} / {log['prog']['kor'][:22]}")
                 done = await s.ev("day().done"); s.expect(done, f'D{i+1} 하루 공부를 다 못 끝냄')

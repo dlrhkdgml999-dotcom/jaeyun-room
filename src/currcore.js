@@ -281,8 +281,50 @@ function planLecture(d = day()){
   let s = null;
   if (cand.length === 2) s = S.lastLec === 'math' ? 'kor' : 'math';
   else if (cand.length === 1) s = cand[0];
-  d.lec = s ? { s, n:dueLecture(s), done:false } : null;
+  d.lec = s ? { s, n:dueLecture(s), done:false } : extraLecturePlan(d);
   return d.lec;
+}
+/* 12/16 오빠 "가끔 재윤이 강의 영상이 없는 날이 있대" (sim_novideo: 60일 중 7일):
+   수학·국어 둘 다 새 강의가 없는 날 = 못 넘은 차시를 다시 하는 날(그 강의는 이미 봄) · 단원 평가·평가 준비 날 · 강의 없는 차시.
+   그런 날엔 '오늘의 영상'을 하나 정한다 (d.lec.x = true, 진도 강의 번갈아 순서에는 안 셈):
+   ① 단원 평가·평가 준비 날 → 그 단원의 안 본 EBS 단원 평가·복습 강의 (매일 강의에 안 쓰던 응용·단원 평가·복습책 강의)
+   ② 차시를 다시 하는 날 → 그 차시 강의를 한 번 더 (헷갈린 걸 영상으로 다시, 차시마다 한 번만) */
+function extraLectureOf(s){
+  if (!CURRS[s].ebs || !currOn(s) || !ebsOn(s)) return null;
+  const c = curr(s), u = CURRS[s].units[c.unit]; if (!u || !u.course.lect) return null;
+  if (c.test) {
+    const linked = extraLectureOf.linked[s] || (extraLectureOf.linked[s] = new Set(CURRS[s].all.flatMap(l => l.ebs || [])));
+    const rank = x => x.n === u.rev ? 0 : /기본 문제|핵심/.test(x.desc) ? 1 : /단원 ?평가|확인 평가/.test(x.desc) ? 2 : /복습/.test(x.desc) ? 3 : 4;
+    const pool = EBS_LECT[s].map((x, i) => ({ n:i + 1, desc:x.desc, co:x.co, u:x.u }))
+      .filter(x => x.co === u.course && x.u === u.n && !linked.has(x.n) && !c.seen[x.n]).sort((a, b) => rank(a) - rank(b) || a.n - b.n);
+    return pool.length ? { n:pool[0].n, kind:'unit' } : null;
+  }
+  // 다시 하는 차시: 이 차시 강의, 없으면 바로 앞 차시 강의 (차시 강의가 없는 차시는 보통 앞 강의 범위)
+  const l = currentLesson(s); if (!l) return null;
+  const prevL = CURRS[s].all.filter(x => x.ui === c.unit && x.li <= l.li && (x.ebs || []).length).pop();
+  const n = prevL && prevL.ebs.find(m => c.seen[m]); if (!n) return null;
+  const done = (c.done || {})[l.id];
+  if (prevL === l && !(done && done.tries)) return null;   // 처음 하는 차시면 새 강의가 있어야 정상
+  if ((c.rw || {})[l.id]) return null;                    // 한 차시에 한 번만 다시 보기
+  return { n, kind:'again', lesson:l.id };
+}
+extraLectureOf.linked = {};
+function extraLecturePlan(d){
+  const xs = ['math','kor'].filter(s => !d.boards[s]).map(s => Object.assign({ s }, extraLectureOf(s))).filter(x => x.n);
+  if (!xs.length) return null;
+  // 새 강의(단원 평가·복습)가 다시 보기보다 먼저, 같으면 번갈아
+  xs.sort((a, b) => (a.kind === 'unit' ? 0 : 1) - (b.kind === 'unit' ? 0 : 1) || (a.s === S.lastLec ? 1 : 0) - (b.s === S.lastLec ? 1 : 0));
+  const x = xs[0];
+  return { s:x.s, n:x.n, done:false, x:true, kind:x.kind, lesson:x.lesson || null };
+}
+/* 오늘의 영상(보충)을 다 봤을 때 */
+function markExtraSeen(s, n, mins){
+  const d = day(), c = curr(s);
+  if (d.lec && d.lec.x && d.lec.s === s && d.lec.n === n) {
+    d.lec.done = true;
+    if (d.lec.kind === 'again' && d.lec.lesson) c.rw = Object.assign({}, c.rw, { [d.lec.lesson]: todayKey() });
+  }
+  if (!c.seen[n]) c.seen[n] = { d:todayKey(), mins };
 }
 /* 11/3 오빠 "국어 영상 아직 많이 남았는데 태블릿에서 더 없다고 떠서 문제만 풀었대":
    예전엔 오늘 강의 과목을 첫 화면을 그릴 때 번갈아 순서로 미리 정해 버려서, 어제 국어 강의를 봤으면
@@ -291,7 +333,7 @@ function planLecture(d = day()){
    대신 한 과목이 강의를 3일 연속 독차지하지는 않게(앞의 강의 날 두 번이 모두 그 과목이면 안 바꿈) */
 function recentLecSubjs(cnt = 2){
   const out = []; let k = todayKey();
-  for (let i = 0; i < 14 && out.length < cnt; i++) { k = addDays(k, -1); const d = S.days[k]; if (d && d.lec && d.lec.done && d.lec.s) out.push(d.lec.s); }
+  for (let i = 0; i < 14 && out.length < cnt; i++) { k = addDays(k, -1); const d = S.days[k]; if (d && d.lec && d.lec.done && d.lec.s && !d.lec.x) out.push(d.lec.s); }
   return out;
 }
 function lecClaimable(k, d = day()){
@@ -309,6 +351,8 @@ function claimLecture(k, d = day()){
   d.lec = { s:k, n:dueLecture(k), done:false, claimed:true };
   return true;
 }
+/* 12/16 오늘의 영상(보충): 판 처음, 아직 안 봤고 건너뛰지 않았으면 */
+function xlecDue(b){ return !!(b && b.xlec && !b.xlecDone && !b.lecSkip && b.idx === 0 && !b.done); }
 function boardHasLecture(b){ return b && b.cur && b.cur.lec && !curr(b.cur.subj).seen[b.cur.lec]; }
 
 /* 판 만들기 (진도 과목) */
@@ -324,7 +368,8 @@ function makeCurrBoard(k, n){
     const qs = genCurrReview(k, Math.min(n, 12), true);
     return Object.assign(base, { qs, waitLec:true, preview:qs.filter(q => q.preview).length });
   }
-  const c = curr(k), isLec = !!(lec && lec.s === k);
+  const c = curr(k), xlec = lec && lec.s === k && lec.x ? lec.n : null, isLec = !!(lec && lec.s === k && !lec.x);
+  if (xlec && !c.test) n = Math.max(7, Math.round(n * .6));   // 12/16: 다시 하는 차시 + 강의 한 번 더 → 문제는 조금 줄여서
   const qs = genCurriculum(k, isLec ? Math.min(n, 5) : n);   // 강의 날은 교재로 같이 풀었으니 앱은 5문제만
   // 전에 틀린 이 과목 문제를 조금 섞는다. 밀린 게 많으면(15개 넘게) 더 많이 섞고, 그만큼 새 문제를 빼서 하루 시간은 그대로 (11/4)
   if (!c.test) { const due = dueWrong(k), many = due.length > 15;
@@ -333,6 +378,7 @@ function makeCurrBoard(k, n){
     old.forEach((q, i) => qs.splice(Math.min(qs.length, 3 + i * 3), 0, q)); }
   const cl = currentLesson(k), prep = !!(c.test && c.prep);
   if (prep) base.cardsSeen = true;
+  if (xlec) base.xlec = xlec;
   return Object.assign(base, { qs, cur:Object.assign({ subj:k, test:c.test && !prep, unit:c.unit, lesson: c.test || !cl ? null : cl.id, items:[], lec: isLec ? lec.n : null }, prep ? { prep:true, prepL:c.prep.l } : {}) });
 }
 function markLectureSeen(s, n, mins){

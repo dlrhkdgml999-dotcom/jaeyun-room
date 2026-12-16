@@ -8,7 +8,17 @@ async function sayParts(say){
 }
 
 /* 판 시작 화면에 붙는 차시 안내 */
+function xlecBoxHTML(b){
+  if (!b.xlec) return '';
+  const s = b.cur.subj || 'math', li = lectInfo(s, b.xlec), d = day().lec, again = d && d.x && d.kind === 'again';
+  return `<div class="lec-box"><span class="lec-no">${li.no}강</span><span style="flex:1;text-align:left"><b class="disp" style="font-size:19px;font-weight:400">${again ? '오늘의 영상 · 한 번 더 보기' : '오늘의 영상 · EBS ' + esc(li.name)}</b><br><span class="muted" style="font-size:15px">${esc(li.desc)} · ${li.mins}분${b.xlecDone ? ' · 다 봤어요 ✓' : ''}</span></span></div>`;
+}
 function lessonIntroHTML(b){
+  const s = b.cur.subj || 'math', C = CURRS[s], c = curr(s);
+  if (b.xlec) return lessonIntroInner(b).replace(/<\/div>\s*$/, xlecBoxHTML(b) + '</div>');
+  return lessonIntroInner(b);
+}
+function lessonIntroInner(b){
   const s = b.cur.subj || 'math', C = CURRS[s], c = curr(s);
   if (b.cur.test) {
     const u = C.units[b.cur.unit];

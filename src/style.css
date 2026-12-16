@@ -927,3 +927,10 @@ section.screen{position:relative}
 /* 11/27 듣기 문제: 소리를 다 들을 때까지 보기는 흐리게·누를 수 없음 */
 .q-card .options,.q-card .tiles,.q-card .slots{transition:opacity .3s}
 .q-card.listen-wait .options,.q-card.listen-wait .tiles,.q-card.listen-wait .slots{opacity:.4;pointer-events:none}
+
+/* 12/16 낱말 만들기 따라 하기: 다음 글자 블록 반짝 · 국어 차례 말 그림 힌트 */
+.tiles button.glow{animation:blink 1s infinite;border-color:#EE5F8D;background:#FFE3EC}
+.order-hint{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
+.order-hint span{background:var(--butter-pale);border:2px solid var(--butter);border-radius:12px;padding:4px 10px;font-size:17px;font-weight:700}
+.order-hint b{color:#EE5F8D}
+.hint-box .frames{margin:2px 0 4px} .hint-box .frame i{width:20px;height:20px} .hint-box .frame i.x::after{top:8px;height:3px}

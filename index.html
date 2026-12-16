@@ -947,6 +947,13 @@ section.screen{position:relative}
 .q-card .options,.q-card .tiles,.q-card .slots{transition:opacity .3s}
 .q-card.listen-wait .options,.q-card.listen-wait .tiles,.q-card.listen-wait .slots{opacity:.4;pointer-events:none}
 
+/* 12/16 낱말 만들기 따라 하기: 다음 글자 블록 반짝 · 국어 차례 말 그림 힌트 */
+.tiles button.glow{animation:blink 1s infinite;border-color:#EE5F8D;background:#FFE3EC}
+.order-hint{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
+.order-hint span{background:var(--butter-pale);border:2px solid var(--butter);border-radius:12px;padding:4px 10px;font-size:17px;font-weight:700}
+.order-hint b{color:#EE5F8D}
+.hint-box .frames{margin:2px 0 4px} .hint-box .frame i{width:20px;height:20px} .hint-box .frame i.x::after{top:8px;height:3px}
+
 </style>
 </head>
 <body>
@@ -967,7 +974,7 @@ window.FIREBASE_CONFIG = {
   measurementId: "G-KWK0MVKZD5"
 };
 
-window.APP_VERSION = "20261207165502";
+window.APP_VERSION = "20261216190102";
 </script>
 <script>
 const RELAY_GS = "/* 재윤이 공부방 · 알림 서버 (구글 Apps Script, 무료)\n   - 재윤이 태블릿·폰에서 알림이 생기면 이 스크립트로 보내고 → 엄마·오빠 폰으로 앱 알림을 보낸다 (Firebase 클라우드 메시징)\n   - 10분마다: 공부 알림 시간이 30분 넘게 지났는데 재윤이가 아직 시작 안 했으면 → 엄마 폰으로 하루 한 번\n   - 매주 월요일 주간 리포트 메일 (메일 주소를 넣었을 때만)\n   처음 한 번: 위쪽 함수 고르는 곳에서 setup 을 고르고 ▶ 실행 → 권한 허용. 실행 로그에 \"준비 끝\"이 나오면 성공 */\nconst KEY = '{{KEY}}';\nconst TO = '{{TO}}';\nconst FID = '{{FID}}';\nconst PROJECT = 'jaeyun-room';\nconst APP_URL = 'https://dlrhkdgml999-dotcom.github.io/jaeyun-room/';\n\nfunction doPost(e) {\n  let d = {};\n  try { d = JSON.parse(e.postData.contents); } catch (x) { return out_('no'); }\n  if (d.key !== KEY) return out_('no');\n  if (d.type === 'note') {\n    if (!['mom', 'oppa'].includes(d.to) || !d.text) return out_('no');\n    if (d.at && Date.now() - d.at > 3 * 3600 * 1000) return out_('old');   // 늦게 올라온 오래된 알림은 폰으로 안 보냄\n    return out_('sent ' + pushTo_([d.to], String(d.text).slice(0, 300), tagOf_(d.text)));\n  }\n  if (!TO || !d.subject) return out_('no');\n  MailApp.sendEmail({ to: TO, subject: String(d.subject).slice(0, 100), htmlBody: String(d.html || '').slice(0, 20000) });\n  return out_('ok');\n}\nfunction out_(s) { return ContentService.createTextOutput(s); }\nfunction tagOf_(t) { return /공부를 모두 끝냈어요/.test(t) ? 'done' : /받아쓰기/.test(t) ? 'dict' : /시작했어요/.test(t) ? 'start' : ''; }\n\n/* ---------- Firestore (오빠 계정 권한으로 읽기) ---------- */\nfunction auth_() { return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT }; }\nfunction fs_(path, method) {\n  const r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/' + path,\n    { method: method || 'get', headers: auth_(), muteHttpExceptions: true });\n  const code = r.getResponseCode(); let json = {};\n  try { json = JSON.parse(r.getContentText() || '{}'); } catch (x) {}\n  if (code >= 400 && code !== 404) throw new Error('Firestore ' + code + ' ' + String(r.getContentText()).slice(0, 300));\n  return { code: code, json: json };\n}\n/* Firestore 값 → 보통 값 */\nfunction val_(v) {\n  if (!v) return null;\n  if ('stringValue' in v) return v.stringValue;\n  if ('integerValue' in v) return Number(v.integerValue);\n  if ('doubleValue' in v) return v.doubleValue;\n  if ('booleanValue' in v) return v.booleanValue;\n  if ('nullValue' in v) return null;\n  if ('arrayValue' in v) return (v.arrayValue.values || []).map(val_);\n  if ('mapValue' in v) { const o = {}, f = v.mapValue.fields || {}; for (const k in f) o[k] = val_(f[k]); return o; }\n  return null;\n}\nfunction doc_(path) { const r = fs_(path); if (r.code === 404) return null; const o = {}, f = r.json.fields || {}; for (const k in f) o[k] = val_(f[k]); return o; }\n\n/* ---------- 폰 알림 보내기 ---------- */\nfunction pushTo_(roles, body, tag) {\n  const list = (fs_('families/' + FID + '/push?pageSize=50').json.documents || [])\n    .map(function (d) { return { name: d.name, token: val_((d.fields || {}).token), roles: val_((d.fields || {}).roles) || [] }; })\n    .filter(function (d) { return d.token && d.roles.some(function (r) { return roles.indexOf(r) >= 0; }); });\n  let ok = 0;\n  list.forEach(function (d) {\n    const r = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + PROJECT + '/messages:send', {\n      method: 'post', contentType: 'application/json', headers: auth_(), muteHttpExceptions: true,\n      payload: JSON.stringify({ message: { token: d.token, data: { title: '재윤이 공부방', body: body, tag: tag || '', url: APP_URL },\n        webpush: { headers: { Urgency: 'high', TTL: '21600' } } } }) });\n    const code = r.getResponseCode();\n    if (code === 200) ok++;\n    else if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(r.getContentText())) {   // 앱을 지웠거나 알림을 끈 폰 → 목록에서 지움\n      UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + d.name, { method: 'delete', headers: auth_(), muteHttpExceptions: true });\n    } else console.warn('FCM ' + code + ' ' + r.getContentText().slice(0, 300));\n  });\n  return ok;\n}\n\n/* ---------- 10분마다: 알림 시간 지났는데 시작 안 함 ---------- */\nfunction checkLate() {\n  const now = new Date(), key = Utilities.formatDate(now, 'Asia/Seoul', 'yyyy-MM-dd');\n  const dow = Number(Utilities.formatDate(now, 'Asia/Seoul', 'u')) % 7;   // 0 = 일요일\n  const mins = Number(Utilities.formatDate(now, 'Asia/Seoul', 'H')) * 60 + Number(Utilities.formatDate(now, 'Asia/Seoul', 'm'));\n  const props = PropertiesService.getScriptProperties();\n  if (props.getProperty('late') === key) return;\n  const a = doc_('families/' + FID + '/s/alarms'), al = a && a.v;\n  if (!al || al.nudge === false || !al.on || !al.on[dow]) return;\n  const t = String((al.time || [])[dow] || '16:00').split(':'), hh = Number(t[0]), mm = Number(t[1]);\n  const late = mins - (hh * 60 + mm);\n  if (late < 30 || late > 180) return;\n  const day = doc_('families/' + FID + '/days/' + key), v = day && day.v;\n  if (v && v.boards && Object.keys(v.boards).length) return;   // 이미 시작함\n  props.setProperty('late', key);\n  pushTo_(['mom'], '⏰ ' + t[0] + ':' + t[1] + ' 공부 알림 뒤 ' + late + '분이 지났는데 재윤이가 아직 시작하지 않았어요. (태블릿이 인터넷에 연결돼 있는지도 확인해 주세요)', 'late');\n}\n\n/* ---------- 처음 한 번 실행 ---------- */\nfunction setup() {\n  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'checkLate') ScriptApp.deleteTrigger(t); });\n  ScriptApp.newTrigger('checkLate').timeBased().everyMinutes(10).create();\n  const fam = doc_('families/' + FID);\n  if (!fam) throw new Error('가족방을 못 찾았어요. 앱 설정 탭의 코드를 다시 복사해 주세요');\n  const phones = (fs_('families/' + FID + '/push?pageSize=50').json.documents || []).length;\n  console.log('준비 끝! 알림 받는 폰 ' + phones + '대' + (phones ? '' : ' (폰에서 \"알림 켜기\"를 누르면 생겨요)'));\n}\n";
@@ -1644,6 +1651,11 @@ function genReview(n){
   weak.forEach(q => { if (!out.some(o => o.key === q.key)) out.push(q); });
   const room = Math.min(n - out.length, Math.ceil(n * .4) - weak.length);
   if (room > 0) weakQs(room, out).forEach(q => out.push(q));
+  /* 12/16 실제 기록: 복습 판에 영어 '낱말 만들기'가 12/1 이후 66번(45번 틀림) — 틀린 게 다시 오답이 되어 계속 돌아옴.
+     복습 판 하나에 같은 모양 문제는 2개까지(20문제 넘으면 3개), 영어는 판의 절반까지. 남는 자리는 아래에서 골고루 채움 */
+  { const cap = n >= 20 ? 3 : 2, cnt = {}; let eng = 0; const engCap = Math.ceil(n * .5);
+    for (let i = 0; i < out.length; i++) { const q = out[i], f = reviewFam(q); cnt[f] = (cnt[f] || 0) + 1; if (q.subj === 'eng') eng++;
+      if (cnt[f] > cap || (q.subj === 'eng' && eng > engCap)) { out.splice(i--, 1); cnt[f]--; if (q.subj === 'eng') eng--; if (q.rev) { const w = S.wrong.find(x => x.id === q.rev); if (w) w.served = null; } } } }
   const fill = n - out.length;
   if (fill > 0) {
     const extra = [...genKor(Math.ceil(fill / 3)), ...genMath(Math.ceil(fill / 3)), ...genEng(Math.ceil(fill / 3))];
@@ -1651,6 +1663,7 @@ function genReview(n){
   }
   return shuffle(out);
 }
+function reviewFam(q){ return q.subj + '|' + (q.input === 'build' ? 'build' : q.type || '') + '|' + String(q.prompt || '').replace(/\d+/g, '#').slice(0, 14); }
 /* 덧셈·뺄셈 식의 모양: 받아올림(합이 10 넘음)·받아내림(낱개끼리 못 뺌) 있는지 — 12−6을 틀렸으면 10−4 말고 13−7 같은 것으로 */
 function calcShape(q){
   const m = String((q.vis && q.vis.html) || '').match(/^(\d+)\s*([+−-])\s*(\d+)\s*=/); if (!m) return '';
@@ -1947,7 +1960,7 @@ VIEWS.intro = k => {
     ${b.cur ? lessonIntroHTML(b) : b.waitLec ? waitLecHTML(k) : ''}
     <p class="muted">${k === 'eng' ? `영어 ${b.qs.length}문제 + 받아쓰기 10개` : k === 'rev' ? (dueCnt ? `전에 틀린 문제 ${dueCnt}개를 다시 풀어요` : `여러 과목을 골고루 ${b.qs.length}문제 풀어요`) : `${b.qs.length}문제`}</p>
     <div class="intro-go">${stageHTML(160, { expr:'happy', size:120 })}
-    <button class="btn big" data-a="begin">${resume ? '이어서 하기' : b.cur && !b.cur.test && !b.cardsSeen ? (boardHasLecture(b) && !b.lecSkip ? '📺 강의 보러 가기' : '개념 배우러 가기') : '시작!'}</button></div>
+    <button class="btn big" data-a="begin">${resume ? '이어서 하기' : xlecDue(b) ? '📺 오늘의 영상 보러 가기' : b.cur && !b.cur.test && !b.cardsSeen ? (boardHasLecture(b) && !b.lecSkip ? '📺 강의 보러 가기' : '개념 배우러 가기') : '시작!'}</button></div>
   </section>`;
   if (!resume && !b.intro) {
     b.intro = true; save();
@@ -2021,7 +2034,7 @@ function inputHTML(q){
 }
 VIEWS.q = () => {
   const b = RUN.b, q = b.qs[b.idx];
-  RUN.q = q; RUN.tries = 0; RUN.wrongs = []; RUN.typed = ''; RUN.built = []; RUN.t0 = Date.now(); RUN.locked = false; RUN.replays = 0;
+  RUN.q = q; RUN.tries = 0; RUN.wrongs = []; RUN.typed = ''; RUN.built = []; RUN.guide = false; clearTimeout(RUN.glowT); RUN.t0 = Date.now(); RUN.locked = false; RUN.replays = 0;
   const pct = Math.round(b.idx / b.qs.length * 100);
   app().innerHTML = `<section class="screen">
     <div class="q-top">
@@ -2089,9 +2102,9 @@ function answer(val){
   if (q.input === 'choice') markOpt(val, 'wrong');
   if (RUN.tries === 1) {
     if (q.input === 'numpad') { RUN.typed = ''; rerenderInput(); }
-    if (q.input === 'build') { RUN.built = []; rerenderInput(); }
+    if (q.input === 'build') { RUN.built = []; if (buildGuidable(q)) { RUN.guide = true; RUN.built = [q.tiles.indexOf(q.ans[0])]; } rerenderInput(); guideGlow(); }
     const hint = hintFor(q);
-    $('#fb').innerHTML = `${bunnySVG({ size:56, expr:'think', cls:'wiggle' })}<div class="hint-box" style="flex:1">${q.hintHTML || ''}<span>${esc(pick(TRY_LINES))}<br>${esc(hint)}</span></div>`;
+    $('#fb').innerHTML = `${bunnySVG({ size:56, expr:'think', cls:'wiggle' })}<div class="hint-box" style="flex:1">${q.hintHTML || autoHintHTML(q)}<span>${esc(pick(TRY_LINES))}<br>${esc(hint)}</span></div>`;
     /* 11/27 영어 듣기 힌트: 한국어 목소리가 영어 낱말을 읽지 않게 빼고, 낱말은 영어 목소리로 천천히 한 번 더 */
     if (q.listen && (q.lang || '').startsWith('en')) { const my = SEQ; speakMixed(hint, () => my === SEQ && !!RUN && RUN.q === q).then(() => { if (my === SEQ && RUN && RUN.q === q && !RUN.locked) speak(q.listen, q.lang, .55); }); }
     else speak(hint);
@@ -2116,6 +2129,32 @@ async function speakMixed(text, alive = () => true){
   for (const x of parts) { if (!alive()) return; await speak(x.t, x.en ? 'en-US' : 'ko-KR'); }
 }
 const feelQ = q => q && q.subj === 'kor' && /생각이나 느낌|생각이 드러|느낌이 드러|마음이 드러/.test(q.prompt || '');
+/* 12/16 실제 기록(11/30~12/16): 영어 '글자 눌러 낱말 만들기' 33%(122문제 중 82개 틀림), 두 번째 시도도 'pai'·'ctm'처럼 거의 아무 글자.
+   힌트 글("첫소리, 가운데 소리, 끝소리 차례로! pig")은 초1이 못 읽음 → 두 번째 시도는 첫 글자를 채워 주고,
+   3초 동안 못 고르면 다음에 올 글자 블록이 반짝 (한 글자씩 따라 하며 배우기). 블록 낱말이 정답 글자로만 이뤄진 문제만 */
+function buildGuidable(q){ return q.input === 'build' && !q.parts && q.ans && q.ans.length >= 2 && [...q.ans].every(ch => q.tiles.includes(ch)); }
+function guideGlow(){
+  clearTimeout(RUN.glowT); const q = RUN.q; if (!RUN.guide || RUN.locked || !q) return;
+  const need = q.ans[RUN.built.length]; if (need == null) return;
+  RUN.glowT = setTimeout(() => { if (!RUN || RUN.q !== q || RUN.locked) return;
+    const i = q.tiles.findIndex((t, j) => t === need && !RUN.built.includes(j)), el = document.querySelector(`.tiles button[data-i="${i}"]`);
+    if (el) el.classList.add('glow'); }, window.__glowWait != null ? window.__glowWait : 3000);
+}
+/* 12/16 그림 힌트 (실제 기록: 수학 '10 만들기' 18~51%, 국어 차례 말 '먼저·그다음에·마지막으로' 20~44%) — 힌트 글만으로는 안 됨 */
+const ORDER_HINT_HTML = '<div class="order-hint"><span>① 먼저</span><b>→</b><span>② 그다음에</span><b>→</b><span>③ 마지막으로</span></div>';
+function autoHintHTML(q){
+  if (!q) return '';
+  if (q.subj === 'kor' && (q.type === 'order' || /그다음에|먼저 일어난|마지막에 일어난|다음에 올 일/.test(q.prompt || ''))) return ORDER_HINT_HTML;
+  if (q.subj === 'math' && /^(make10|sub10)/.test(q.type || '')) {
+    const m = String(q.prompt + ' ' + ((q.vis && q.vis.html) || '')).replace(/<[^>]+>/g, ' ').match(/(\d+)\s*([+−-])\s*(\d+)/); if (!m) return '';
+    const a = +m[1], b = +m[3];
+    if (m[2] === '+' && a < 10 && b < 10 && a + b > 10) { const k = 10 - a, r = b - k;
+      return `${framesHTML(cellsFor(a, b))}<div class="muted" style="font-size:15px">${a}에 ${k}만 더 넣으면 10칸이 꽉! 남은 ${r}개를 더해요</div>`; }
+    if (m[2] !== '+' && a > 10 && a < 20 && b < 10 && a - b < 10) { const o = a - 10, r = b - o;
+      return `${framesHTML(cellsFor(a, 0, b))}<div class="muted" style="font-size:15px">먼저 ${o}개를 빼면 10, 10에서 ${r}개를 더 빼요</div>`; }
+  }
+  return '';
+}
 function hintFor(q){
   if (feelQ(q)) return FEEL_HINT;
   return q.hint || '';
@@ -2595,12 +2634,16 @@ const ACT = {
     RUN = { k, b:d.boards[k] }; go('intro', k);
   },
   begin(){ const b = RUN.b; SFX.tap(); if (b.phase === 'dict') return go('dict'); if (b.idx >= b.qs.length) return writeTaskFor(b) ? go('write') : afterWrite();
+    if (xlecDue(b)) return openLecture(b.cur.subj, b.xlec, true);   // 12/16 오늘의 영상(보충)
     if (b.cur && !b.cur.test && !b.cardsSeen && b.idx === 0) { if (boardHasLecture(b) && !b.lecSkip) return openLecture(b.cur.subj, b.cur.lec); return go('cards', { lesson:b.cur.lesson, fromBoard:true }); }
     go('q'); },
   lecopt(el){ const [s, n] = el.dataset.v.split('|'); openLecture(s, +n, true); },
   lecdone(el){ const w = LECW; if (!w) return go('home'); const mins = Math.round((Date.now() - w.at) / 60000), li = lectInfo(w.s, w.n);
     if (mins < 10 && !el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '정말 끝까지 다 봤어요!'; speak(`벌써 다 봤어? ${li.no}강은 ${li.mins}분짜리야. 끝까지 봤으면 한 번 더 눌러 줘!`); return; }
-    if (w.opt) { const c = curr(w.s), cm = lecCredit(w.s, w.n, mins); if (!c.seen[w.n]) c.seen[w.n] = { d:todayKey(), mins:cm }; noteLecWatched(w.s, w.n, cm); notify('mom', `📺 재윤이가 EBS ${li.no}강(${li.desc})을 골라서 봤어요 (${mins}분)`); save();
+    if (w.opt) { const c = curr(w.s), cm = lecCredit(w.s, w.n, mins), dl = day().lec, xd = !!(dl && dl.x && dl.s === w.s && dl.n === w.n);
+      if (xd) { markExtraSeen(w.s, w.n, cm); if (RUN && RUN.b && RUN.b.xlec === w.n) RUN.b.xlecDone = true; }
+      else if (!c.seen[w.n]) c.seen[w.n] = { d:todayKey(), mins:cm };
+      noteLecWatched(w.s, w.n, cm); notify('mom', xd ? `📺 재윤이가 오늘의 영상 EBS ${li.no}강(${li.desc})을 봤어요 (${mins}분)` : `📺 재윤이가 EBS ${li.no}강(${li.desc})을 골라서 봤어요 (${mins}분)`); save();
       LECW = null; saveLecw(null); SFX.sticker(); return afterLecture(true); }
     w.mins = mins; saveLecw(w);
     go('leccheck'); },
@@ -2653,7 +2696,7 @@ const ACT = {
   tile(el){
     if (RUN.locked || RUN.listenWait) return; const i = +el.dataset.i, q = RUN.q;
     if (RUN.built.includes(i) || RUN.built.length >= q.ans.length) return;
-    SFX.tap(); RUN.built.push(i); rerenderInput();
+    SFX.tap(); RUN.built.push(i); rerenderInput(); guideGlow();
     if (RUN.built.length === q.ans.length) setTimeout(() => answer(RUN.built.map(x => q.tiles[x]).join('')), 250);
   },
   unbuild(el){ if (RUN.locked) return; const i = +el.dataset.i; if (RUN.built[i] == null) return; RUN.built = RUN.built.slice(0, i); rerenderInput(); },
@@ -3057,7 +3100,8 @@ function boardKid(k){
   const c = curr(k), u = CURRS[k].units[c.unit];
   if (!u) return { sub:currLabel(k), tag:'' };
   const full = boardSub(k);
-  const tag = c.test ? (c.prep ? '💪 평가 준비' : '🏆 단원 평가') : /보는 날/.test(full) ? '📺 영상 보는 날' : /미리 맛보기/.test(full) ? '🔭 미리 맛보기' : '';
+  const tt = c.test ? (c.prep ? '💪 평가 준비' : '🏆 단원 평가') : '', vid = /보는 날/.test(full);
+  const tag = tt ? (vid ? `📺 영상 + ${tt}` : tt) : vid ? '📺 영상 보는 날' : /미리 맛보기/.test(full) ? '🔭 미리 맛보기' : '';
   return { sub:u.name + (k === 'eng' ? ' + 받아쓰기' : ''), tag };
 }
 /* 최근 7일 정답률로 엄마에게 단계 바꾸기 제안 */
@@ -4800,7 +4844,7 @@ function qCvcSpell(id){ const v = pick(vowelsOf(id)), x = pick(phOf(v)); const w
   return eq_({ key:`e:cs:${x.w}`, type:'cvc', prompt:'그림에 맞는 낱말을 골라요', say:'그림에 맞는 영어 낱말을 골라 봐요', listen:x.w, vis:{ k:'html', html:phPic(x.e, true) }, opts:[x.w, ...wr], ans:x.w, sayOpts:true, hint:`가운데 소리를 잘 들어 봐요. ${v}는 "${{ a:'애', i:'이', o:'아', u:'어', e:'에' }[v]}" 소리예요`, explain:`${x.w} = ${x.k}` }); }
 function qCvcVowel(id){ const v = pick(vowelsOf(id)), x = pick(phOf(v)); const blank = x.w.replace(v, '_'); const others = shuffle(['a','e','i','o','u'].filter(y => y !== v)).slice(0, 2);
   return eq_({ key:`e:cv:${x.w}`, type:'cvc', prompt:'빈칸에 들어갈 글자는?', say:'잘 듣고 빈칸에 들어갈 글자를 골라 봐요', listen:x.w, vis:{ k:'html', html:phPic(x.e, true) + `<div class="eq" style="font-family:var(--f-body);letter-spacing:.15em">${blank.replace('_', QB)}</div>` }, opts:[v, ...others], ans:v, big:true, optHtml:Object.fromEntries([v, ...others].map(y => [y, letterHTML(y, 46)])), hint:`${x.w}... 가운데 소리에 귀 기울여요`, explain:`${x.w}: ${blank.replace('_', v)}` }); }
-function qCvcBuild(id){ const v = pick(vowelsOf(id)), x = pick(phOf(v).filter(y => new Set(y.w).size === y.w.length)); const extra = shuffle('bcdfghlmnprst'.split('').filter(c => !x.w.includes(c))).slice(0, 2);
+function qCvcBuild(id){ const v = pick(vowelsOf(id)), x = pick(phOf(v).filter(y => new Set(y.w).size === y.w.length)); const extra = shuffle('bcdfghlmnprst'.split('').filter(c => !x.w.includes(c))).slice(0, 1);   // 12/16 블록 6개 → 5개 (실제 정답률 33%)
   return eq_({ key:`e:cb:${x.w}`, type:'cvc', prompt:'글자를 순서대로 눌러 낱말을 만들어요', say:'잘 듣고 글자를 순서대로 눌러서 낱말을 만들어 봐요', listen:x.w, vis:{ k:'html', html:phPic(x.e, true) }, input:'build', opts:undefined, tiles:shuffle([...x.w.split(''), v === 'a' ? 'e' : 'a', ...extra]), ans:x.w, hint:`첫소리, 가운데 소리, 끝소리 차례로! ${x.w}`, explain:`${x.w} = ${x.k}` }); }
 function qRhyme(id){ const vs = vowelsOf(id), v = pick(vs), fam = PH[v];
   const groups = {}; fam.forEach(y => { const r = y[0].slice(1); (groups[r] = groups[r] || []).push(y); });
@@ -8408,8 +8452,50 @@ function planLecture(d = day()){
   let s = null;
   if (cand.length === 2) s = S.lastLec === 'math' ? 'kor' : 'math';
   else if (cand.length === 1) s = cand[0];
-  d.lec = s ? { s, n:dueLecture(s), done:false } : null;
+  d.lec = s ? { s, n:dueLecture(s), done:false } : extraLecturePlan(d);
   return d.lec;
+}
+/* 12/16 오빠 "가끔 재윤이 강의 영상이 없는 날이 있대" (sim_novideo: 60일 중 7일):
+   수학·국어 둘 다 새 강의가 없는 날 = 못 넘은 차시를 다시 하는 날(그 강의는 이미 봄) · 단원 평가·평가 준비 날 · 강의 없는 차시.
+   그런 날엔 '오늘의 영상'을 하나 정한다 (d.lec.x = true, 진도 강의 번갈아 순서에는 안 셈):
+   ① 단원 평가·평가 준비 날 → 그 단원의 안 본 EBS 단원 평가·복습 강의 (매일 강의에 안 쓰던 응용·단원 평가·복습책 강의)
+   ② 차시를 다시 하는 날 → 그 차시 강의를 한 번 더 (헷갈린 걸 영상으로 다시, 차시마다 한 번만) */
+function extraLectureOf(s){
+  if (!CURRS[s].ebs || !currOn(s) || !ebsOn(s)) return null;
+  const c = curr(s), u = CURRS[s].units[c.unit]; if (!u || !u.course.lect) return null;
+  if (c.test) {
+    const linked = extraLectureOf.linked[s] || (extraLectureOf.linked[s] = new Set(CURRS[s].all.flatMap(l => l.ebs || [])));
+    const rank = x => x.n === u.rev ? 0 : /기본 문제|핵심/.test(x.desc) ? 1 : /단원 ?평가|확인 평가/.test(x.desc) ? 2 : /복습/.test(x.desc) ? 3 : 4;
+    const pool = EBS_LECT[s].map((x, i) => ({ n:i + 1, desc:x.desc, co:x.co, u:x.u }))
+      .filter(x => x.co === u.course && x.u === u.n && !linked.has(x.n) && !c.seen[x.n]).sort((a, b) => rank(a) - rank(b) || a.n - b.n);
+    return pool.length ? { n:pool[0].n, kind:'unit' } : null;
+  }
+  // 다시 하는 차시: 이 차시 강의, 없으면 바로 앞 차시 강의 (차시 강의가 없는 차시는 보통 앞 강의 범위)
+  const l = currentLesson(s); if (!l) return null;
+  const prevL = CURRS[s].all.filter(x => x.ui === c.unit && x.li <= l.li && (x.ebs || []).length).pop();
+  const n = prevL && prevL.ebs.find(m => c.seen[m]); if (!n) return null;
+  const done = (c.done || {})[l.id];
+  if (prevL === l && !(done && done.tries)) return null;   // 처음 하는 차시면 새 강의가 있어야 정상
+  if ((c.rw || {})[l.id]) return null;                    // 한 차시에 한 번만 다시 보기
+  return { n, kind:'again', lesson:l.id };
+}
+extraLectureOf.linked = {};
+function extraLecturePlan(d){
+  const xs = ['math','kor'].filter(s => !d.boards[s]).map(s => Object.assign({ s }, extraLectureOf(s))).filter(x => x.n);
+  if (!xs.length) return null;
+  // 새 강의(단원 평가·복습)가 다시 보기보다 먼저, 같으면 번갈아
+  xs.sort((a, b) => (a.kind === 'unit' ? 0 : 1) - (b.kind === 'unit' ? 0 : 1) || (a.s === S.lastLec ? 1 : 0) - (b.s === S.lastLec ? 1 : 0));
+  const x = xs[0];
+  return { s:x.s, n:x.n, done:false, x:true, kind:x.kind, lesson:x.lesson || null };
+}
+/* 오늘의 영상(보충)을 다 봤을 때 */
+function markExtraSeen(s, n, mins){
+  const d = day(), c = curr(s);
+  if (d.lec && d.lec.x && d.lec.s === s && d.lec.n === n) {
+    d.lec.done = true;
+    if (d.lec.kind === 'again' && d.lec.lesson) c.rw = Object.assign({}, c.rw, { [d.lec.lesson]: todayKey() });
+  }
+  if (!c.seen[n]) c.seen[n] = { d:todayKey(), mins };
 }
 /* 11/3 오빠 "국어 영상 아직 많이 남았는데 태블릿에서 더 없다고 떠서 문제만 풀었대":
    예전엔 오늘 강의 과목을 첫 화면을 그릴 때 번갈아 순서로 미리 정해 버려서, 어제 국어 강의를 봤으면
@@ -8418,7 +8504,7 @@ function planLecture(d = day()){
    대신 한 과목이 강의를 3일 연속 독차지하지는 않게(앞의 강의 날 두 번이 모두 그 과목이면 안 바꿈) */
 function recentLecSubjs(cnt = 2){
   const out = []; let k = todayKey();
-  for (let i = 0; i < 14 && out.length < cnt; i++) { k = addDays(k, -1); const d = S.days[k]; if (d && d.lec && d.lec.done && d.lec.s) out.push(d.lec.s); }
+  for (let i = 0; i < 14 && out.length < cnt; i++) { k = addDays(k, -1); const d = S.days[k]; if (d && d.lec && d.lec.done && d.lec.s && !d.lec.x) out.push(d.lec.s); }
   return out;
 }
 function lecClaimable(k, d = day()){
@@ -8436,6 +8522,8 @@ function claimLecture(k, d = day()){
   d.lec = { s:k, n:dueLecture(k), done:false, claimed:true };
   return true;
 }
+/* 12/16 오늘의 영상(보충): 판 처음, 아직 안 봤고 건너뛰지 않았으면 */
+function xlecDue(b){ return !!(b && b.xlec && !b.xlecDone && !b.lecSkip && b.idx === 0 && !b.done); }
 function boardHasLecture(b){ return b && b.cur && b.cur.lec && !curr(b.cur.subj).seen[b.cur.lec]; }
 
 /* 판 만들기 (진도 과목) */
@@ -8451,7 +8539,8 @@ function makeCurrBoard(k, n){
     const qs = genCurrReview(k, Math.min(n, 12), true);
     return Object.assign(base, { qs, waitLec:true, preview:qs.filter(q => q.preview).length });
   }
-  const c = curr(k), isLec = !!(lec && lec.s === k);
+  const c = curr(k), xlec = lec && lec.s === k && lec.x ? lec.n : null, isLec = !!(lec && lec.s === k && !lec.x);
+  if (xlec && !c.test) n = Math.max(7, Math.round(n * .6));   // 12/16: 다시 하는 차시 + 강의 한 번 더 → 문제는 조금 줄여서
   const qs = genCurriculum(k, isLec ? Math.min(n, 5) : n);   // 강의 날은 교재로 같이 풀었으니 앱은 5문제만
   // 전에 틀린 이 과목 문제를 조금 섞는다. 밀린 게 많으면(15개 넘게) 더 많이 섞고, 그만큼 새 문제를 빼서 하루 시간은 그대로 (11/4)
   if (!c.test) { const due = dueWrong(k), many = due.length > 15;
@@ -8460,6 +8549,7 @@ function makeCurrBoard(k, n){
     old.forEach((q, i) => qs.splice(Math.min(qs.length, 3 + i * 3), 0, q)); }
   const cl = currentLesson(k), prep = !!(c.test && c.prep);
   if (prep) base.cardsSeen = true;
+  if (xlec) base.xlec = xlec;
   return Object.assign(base, { qs, cur:Object.assign({ subj:k, test:c.test && !prep, unit:c.unit, lesson: c.test || !cl ? null : cl.id, items:[], lec: isLec ? lec.n : null }, prep ? { prep:true, prepL:c.prep.l } : {}) });
 }
 function markLectureSeen(s, n, mins){
@@ -8481,7 +8571,17 @@ async function sayParts(say){
 }
 
 /* 판 시작 화면에 붙는 차시 안내 */
+function xlecBoxHTML(b){
+  if (!b.xlec) return '';
+  const s = b.cur.subj || 'math', li = lectInfo(s, b.xlec), d = day().lec, again = d && d.x && d.kind === 'again';
+  return `<div class="lec-box"><span class="lec-no">${li.no}강</span><span style="flex:1;text-align:left"><b class="disp" style="font-size:19px;font-weight:400">${again ? '오늘의 영상 · 한 번 더 보기' : '오늘의 영상 · EBS ' + esc(li.name)}</b><br><span class="muted" style="font-size:15px">${esc(li.desc)} · ${li.mins}분${b.xlecDone ? ' · 다 봤어요 ✓' : ''}</span></span></div>`;
+}
 function lessonIntroHTML(b){
+  const s = b.cur.subj || 'math', C = CURRS[s], c = curr(s);
+  if (b.xlec) return lessonIntroInner(b).replace(/<\/div>\s*$/, xlecBoxHTML(b) + '</div>');
+  return lessonIntroInner(b);
+}
+function lessonIntroInner(b){
   const s = b.cur.subj || 'math', C = CURRS[s], c = curr(s);
   if (b.cur.test) {
     const u = C.units[b.cur.unit];

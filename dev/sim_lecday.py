@@ -28,7 +28,9 @@ async (acc) => {
     if (opt) { const [s, n] = opt.dataset.v.split('|'); log.lecs.push('opt:' + s + n); await watch(s, +n, true); ACT.board({ dataset:{ k } }); await sleep(5); }
     ACT.begin(); await sleep(5);
     const ov = document.querySelector('.eye-overlay');
-    if (ov) { ov.remove(); log.lecs.push(b.cur.subj + b.cur.lec); await watch(b.cur.subj, b.cur.lec, false); }
+    if (ov) { ov.remove(); const xn = xlecDue(b) ? b.xlec : null;   // 12/16 오늘의 영상(보충)
+      log.lecs.push(b.cur.subj + (xn ? 'x' + xn : b.cur.lec)); await watch(b.cur.subj, xn || b.cur.lec, !!xn);
+      if (xn && SCREEN === 'intro') { ACT.begin(); await sleep(5); } }
     if (SCREEN === 'cards') { const l = lessonById(CARDS.lesson); CARDS.i = l.cards.length - 1; ACT.cardsdone(); await sleep(3); }
     let guard = 0;
     while (SCREEN === 'q' && guard++ < 60) {

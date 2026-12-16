@@ -76,9 +76,10 @@ class Sim:
                 await p.locator('.numpad .ok').click()
             else:
                 ans = list(q['ans']); fake = [i for i, x in enumerate(q['tiles']) if x not in ans]
+                pre = await self.ev("RUN.built.slice()")   # 12/16 두 번째 시도는 첫 글자가 채워져 있음(따라 하기)
                 order = [fake[0]]
-                for k in range(1, len(ans)):
-                    order.append(next(j for j, x in enumerate(q['tiles']) if x == ans[k] and j not in order))
+                for k in range(len(pre) + 1, len(ans)):
+                    order.append(next(j for j, x in enumerate(q['tiles']) if x == ans[k] and j not in order and j not in pre))
                 for i in order: await p.locator('.tiles button').nth(i).click()
                 await p.wait_for_timeout(320)
             await p.wait_for_timeout(120)
@@ -91,8 +92,8 @@ class Sim:
             for ch in str(q['ans']): await p.locator(f'.numpad button[data-v="{ch}"]').click()
             await p.locator('.numpad .ok').click()
         else:
-            used = []
-            for ch in q['ans']:
+            used = await self.ev("RUN.built.slice()")
+            for ch in q['ans'][len(used):]:
                 i = next(j for j, x in enumerate(q['tiles']) if x == ch and j not in used); used.append(i)
                 await p.locator('.tiles button').nth(i).click()
             await p.wait_for_timeout(300)
@@ -116,11 +117,13 @@ class Sim:
         # 강의 안내 → 강의 보는 중 → 다 봤어요 → 눈 쉬기 → 개념 카드 → 문제
         if await self.p.locator('.eye-overlay [data-lecgo]').count():
             self.saw_lecture = getattr(self, 'saw_lecture', 0) + 1
-            await self.ev("(() => { const b = RUN.b; document.querySelector('.eye-overlay').remove(); LECW = { s:b.cur.subj, n:b.cur.lec, at:Date.now() - 28 * 60000, opt:false }; go('lecwait'); })()")
+            # 12/16 오늘의 영상(보충)은 골라 보기처럼 열려서 "몇 강 봤어"를 안 묻고, 끝나면 판 시작 화면으로 돌아감
+            xn = await self.ev("(() => { const b = RUN.b, xn = xlecDue(b) ? b.xlec : null; document.querySelector('.eye-overlay').remove(); LECW = { s:b.cur.subj, n:xn || b.cur.lec, at:Date.now() - 28 * 60000, opt:!!xn, k:RUN.k }; go('lecwait'); return xn; })()")
             await self.p.wait_for_timeout(100)
             await self.click('[data-a="lecdone"]'); await self.p.wait_for_timeout(150)
             if await self.screen() == 'leccheck': await self.click(f'[data-a="lecwatched"][data-v="{await self.ev("RUN.b.cur.lec")}"]'); await self.p.wait_for_timeout(150)
             if await self.screen() == 'eyebreak': await self.ev("ACT.eyedone({ dataset:{ v:document.querySelector('#eyedone').dataset.v } })"); await self.p.wait_for_timeout(150)
+            if xn and await self.screen() == 'intro': await self.click('[data-a="begin"]'); await self.p.wait_for_timeout(200)
         g = 0
         while await self.screen() == 'cards' and g < 8:
             g += 1

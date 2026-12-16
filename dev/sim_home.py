@@ -51,7 +51,7 @@ async def main():
             elif '미리 맛보기' in c['full']: s.expect(c['tag'] == '🔭 미리 맛보기', f"{c['k']}: 미리 맛보기인데 표가 {c['tag']!r}")
         s.expect(any(c['tag'] == '📺 영상 보는 날' for c in cards), '오늘 강의가 있는데 어느 판에도 영상 표가 없음')
         tt = await s.ev("(() => { const c = curr('math'), keep = c.test; c.test = true; const r = boardKid('math'); c.test = keep; return r; })()")
-        s.expect(tt['tag'] == '🏆 단원 평가', f'단원 평가 날 표 이상 {tt}')
+        s.expect(tt['tag'] in ('🏆 단원 평가', '📺 영상 + 🏆 단원 평가'), f'단원 평가 날 표 이상 {tt}')   # 12/16: 새 강의 없는 날은 평가 날에 오늘의 영상
 
         # ---------- C) 처음 누른 과목이 맨 앞 ----------
         first = await s.ev("[...document.querySelectorAll('.board-card')].map(b => b.dataset.k)")

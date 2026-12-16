@@ -429,6 +429,11 @@ function genReview(n){
   weak.forEach(q => { if (!out.some(o => o.key === q.key)) out.push(q); });
   const room = Math.min(n - out.length, Math.ceil(n * .4) - weak.length);
   if (room > 0) weakQs(room, out).forEach(q => out.push(q));
+  /* 12/16 실제 기록: 복습 판에 영어 '낱말 만들기'가 12/1 이후 66번(45번 틀림) — 틀린 게 다시 오답이 되어 계속 돌아옴.
+     복습 판 하나에 같은 모양 문제는 2개까지(20문제 넘으면 3개), 영어는 판의 절반까지. 남는 자리는 아래에서 골고루 채움 */
+  { const cap = n >= 20 ? 3 : 2, cnt = {}; let eng = 0; const engCap = Math.ceil(n * .5);
+    for (let i = 0; i < out.length; i++) { const q = out[i], f = reviewFam(q); cnt[f] = (cnt[f] || 0) + 1; if (q.subj === 'eng') eng++;
+      if (cnt[f] > cap || (q.subj === 'eng' && eng > engCap)) { out.splice(i--, 1); cnt[f]--; if (q.subj === 'eng') eng--; if (q.rev) { const w = S.wrong.find(x => x.id === q.rev); if (w) w.served = null; } } } }
   const fill = n - out.length;
   if (fill > 0) {
     const extra = [...genKor(Math.ceil(fill / 3)), ...genMath(Math.ceil(fill / 3)), ...genEng(Math.ceil(fill / 3))];
@@ -436,6 +441,7 @@ function genReview(n){
   }
   return shuffle(out);
 }
+function reviewFam(q){ return q.subj + '|' + (q.input === 'build' ? 'build' : q.type || '') + '|' + String(q.prompt || '').replace(/\d+/g, '#').slice(0, 14); }
 /* 덧셈·뺄셈 식의 모양: 받아올림(합이 10 넘음)·받아내림(낱개끼리 못 뺌) 있는지 — 12−6을 틀렸으면 10−4 말고 13−7 같은 것으로 */
 function calcShape(q){
   const m = String((q.vis && q.vis.html) || '').match(/^(\d+)\s*([+−-])\s*(\d+)\s*=/); if (!m) return '';
@@ -732,7 +738,7 @@ VIEWS.intro = k => {
     ${b.cur ? lessonIntroHTML(b) : b.waitLec ? waitLecHTML(k) : ''}
     <p class="muted">${k === 'eng' ? `영어 ${b.qs.length}문제 + 받아쓰기 10개` : k === 'rev' ? (dueCnt ? `전에 틀린 문제 ${dueCnt}개를 다시 풀어요` : `여러 과목을 골고루 ${b.qs.length}문제 풀어요`) : `${b.qs.length}문제`}</p>
     <div class="intro-go">${stageHTML(160, { expr:'happy', size:120 })}
-    <button class="btn big" data-a="begin">${resume ? '이어서 하기' : b.cur && !b.cur.test && !b.cardsSeen ? (boardHasLecture(b) && !b.lecSkip ? '📺 강의 보러 가기' : '개념 배우러 가기') : '시작!'}</button></div>
+    <button class="btn big" data-a="begin">${resume ? '이어서 하기' : xlecDue(b) ? '📺 오늘의 영상 보러 가기' : b.cur && !b.cur.test && !b.cardsSeen ? (boardHasLecture(b) && !b.lecSkip ? '📺 강의 보러 가기' : '개념 배우러 가기') : '시작!'}</button></div>
   </section>`;
   if (!resume && !b.intro) {
     b.intro = true; save();
@@ -806,7 +812,7 @@ function inputHTML(q){
 }
 VIEWS.q = () => {
   const b = RUN.b, q = b.qs[b.idx];
-  RUN.q = q; RUN.tries = 0; RUN.wrongs = []; RUN.typed = ''; RUN.built = []; RUN.t0 = Date.now(); RUN.locked = false; RUN.replays = 0;
+  RUN.q = q; RUN.tries = 0; RUN.wrongs = []; RUN.typed = ''; RUN.built = []; RUN.guide = false; clearTimeout(RUN.glowT); RUN.t0 = Date.now(); RUN.locked = false; RUN.replays = 0;
   const pct = Math.round(b.idx / b.qs.length * 100);
   app().innerHTML = `<section class="screen">
     <div class="q-top">
@@ -874,9 +880,9 @@ function answer(val){
   if (q.input === 'choice') markOpt(val, 'wrong');
   if (RUN.tries === 1) {
     if (q.input === 'numpad') { RUN.typed = ''; rerenderInput(); }
-    if (q.input === 'build') { RUN.built = []; rerenderInput(); }
+    if (q.input === 'build') { RUN.built = []; if (buildGuidable(q)) { RUN.guide = true; RUN.built = [q.tiles.indexOf(q.ans[0])]; } rerenderInput(); guideGlow(); }
     const hint = hintFor(q);
-    $('#fb').innerHTML = `${bunnySVG({ size:56, expr:'think', cls:'wiggle' })}<div class="hint-box" style="flex:1">${q.hintHTML || ''}<span>${esc(pick(TRY_LINES))}<br>${esc(hint)}</span></div>`;
+    $('#fb').innerHTML = `${bunnySVG({ size:56, expr:'think', cls:'wiggle' })}<div class="hint-box" style="flex:1">${q.hintHTML || autoHintHTML(q)}<span>${esc(pick(TRY_LINES))}<br>${esc(hint)}</span></div>`;
     /* 11/27 영어 듣기 힌트: 한국어 목소리가 영어 낱말을 읽지 않게 빼고, 낱말은 영어 목소리로 천천히 한 번 더 */
     if (q.listen && (q.lang || '').startsWith('en')) { const my = SEQ; speakMixed(hint, () => my === SEQ && !!RUN && RUN.q === q).then(() => { if (my === SEQ && RUN && RUN.q === q && !RUN.locked) speak(q.listen, q.lang, .55); }); }
     else speak(hint);
@@ -901,6 +907,32 @@ async function speakMixed(text, alive = () => true){
   for (const x of parts) { if (!alive()) return; await speak(x.t, x.en ? 'en-US' : 'ko-KR'); }
 }
 const feelQ = q => q && q.subj === 'kor' && /생각이나 느낌|생각이 드러|느낌이 드러|마음이 드러/.test(q.prompt || '');
+/* 12/16 실제 기록(11/30~12/16): 영어 '글자 눌러 낱말 만들기' 33%(122문제 중 82개 틀림), 두 번째 시도도 'pai'·'ctm'처럼 거의 아무 글자.
+   힌트 글("첫소리, 가운데 소리, 끝소리 차례로! pig")은 초1이 못 읽음 → 두 번째 시도는 첫 글자를 채워 주고,
+   3초 동안 못 고르면 다음에 올 글자 블록이 반짝 (한 글자씩 따라 하며 배우기). 블록 낱말이 정답 글자로만 이뤄진 문제만 */
+function buildGuidable(q){ return q.input === 'build' && !q.parts && q.ans && q.ans.length >= 2 && [...q.ans].every(ch => q.tiles.includes(ch)); }
+function guideGlow(){
+  clearTimeout(RUN.glowT); const q = RUN.q; if (!RUN.guide || RUN.locked || !q) return;
+  const need = q.ans[RUN.built.length]; if (need == null) return;
+  RUN.glowT = setTimeout(() => { if (!RUN || RUN.q !== q || RUN.locked) return;
+    const i = q.tiles.findIndex((t, j) => t === need && !RUN.built.includes(j)), el = document.querySelector(`.tiles button[data-i="${i}"]`);
+    if (el) el.classList.add('glow'); }, window.__glowWait != null ? window.__glowWait : 3000);
+}
+/* 12/16 그림 힌트 (실제 기록: 수학 '10 만들기' 18~51%, 국어 차례 말 '먼저·그다음에·마지막으로' 20~44%) — 힌트 글만으로는 안 됨 */
+const ORDER_HINT_HTML = '<div class="order-hint"><span>① 먼저</span><b>→</b><span>② 그다음에</span><b>→</b><span>③ 마지막으로</span></div>';
+function autoHintHTML(q){
+  if (!q) return '';
+  if (q.subj === 'kor' && (q.type === 'order' || /그다음에|먼저 일어난|마지막에 일어난|다음에 올 일/.test(q.prompt || ''))) return ORDER_HINT_HTML;
+  if (q.subj === 'math' && /^(make10|sub10)/.test(q.type || '')) {
+    const m = String(q.prompt + ' ' + ((q.vis && q.vis.html) || '')).replace(/<[^>]+>/g, ' ').match(/(\d+)\s*([+−-])\s*(\d+)/); if (!m) return '';
+    const a = +m[1], b = +m[3];
+    if (m[2] === '+' && a < 10 && b < 10 && a + b > 10) { const k = 10 - a, r = b - k;
+      return `${framesHTML(cellsFor(a, b))}<div class="muted" style="font-size:15px">${a}에 ${k}만 더 넣으면 10칸이 꽉! 남은 ${r}개를 더해요</div>`; }
+    if (m[2] !== '+' && a > 10 && a < 20 && b < 10 && a - b < 10) { const o = a - 10, r = b - o;
+      return `${framesHTML(cellsFor(a, 0, b))}<div class="muted" style="font-size:15px">먼저 ${o}개를 빼면 10, 10에서 ${r}개를 더 빼요</div>`; }
+  }
+  return '';
+}
 function hintFor(q){
   if (feelQ(q)) return FEEL_HINT;
   return q.hint || '';
@@ -1380,12 +1412,16 @@ const ACT = {
     RUN = { k, b:d.boards[k] }; go('intro', k);
   },
   begin(){ const b = RUN.b; SFX.tap(); if (b.phase === 'dict') return go('dict'); if (b.idx >= b.qs.length) return writeTaskFor(b) ? go('write') : afterWrite();
+    if (xlecDue(b)) return openLecture(b.cur.subj, b.xlec, true);   // 12/16 오늘의 영상(보충)
     if (b.cur && !b.cur.test && !b.cardsSeen && b.idx === 0) { if (boardHasLecture(b) && !b.lecSkip) return openLecture(b.cur.subj, b.cur.lec); return go('cards', { lesson:b.cur.lesson, fromBoard:true }); }
     go('q'); },
   lecopt(el){ const [s, n] = el.dataset.v.split('|'); openLecture(s, +n, true); },
   lecdone(el){ const w = LECW; if (!w) return go('home'); const mins = Math.round((Date.now() - w.at) / 60000), li = lectInfo(w.s, w.n);
     if (mins < 10 && !el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '정말 끝까지 다 봤어요!'; speak(`벌써 다 봤어? ${li.no}강은 ${li.mins}분짜리야. 끝까지 봤으면 한 번 더 눌러 줘!`); return; }
-    if (w.opt) { const c = curr(w.s), cm = lecCredit(w.s, w.n, mins); if (!c.seen[w.n]) c.seen[w.n] = { d:todayKey(), mins:cm }; noteLecWatched(w.s, w.n, cm); notify('mom', `📺 재윤이가 EBS ${li.no}강(${li.desc})을 골라서 봤어요 (${mins}분)`); save();
+    if (w.opt) { const c = curr(w.s), cm = lecCredit(w.s, w.n, mins), dl = day().lec, xd = !!(dl && dl.x && dl.s === w.s && dl.n === w.n);
+      if (xd) { markExtraSeen(w.s, w.n, cm); if (RUN && RUN.b && RUN.b.xlec === w.n) RUN.b.xlecDone = true; }
+      else if (!c.seen[w.n]) c.seen[w.n] = { d:todayKey(), mins:cm };
+      noteLecWatched(w.s, w.n, cm); notify('mom', xd ? `📺 재윤이가 오늘의 영상 EBS ${li.no}강(${li.desc})을 봤어요 (${mins}분)` : `📺 재윤이가 EBS ${li.no}강(${li.desc})을 골라서 봤어요 (${mins}분)`); save();
       LECW = null; saveLecw(null); SFX.sticker(); return afterLecture(true); }
     w.mins = mins; saveLecw(w);
     go('leccheck'); },
@@ -1438,7 +1474,7 @@ const ACT = {
   tile(el){
     if (RUN.locked || RUN.listenWait) return; const i = +el.dataset.i, q = RUN.q;
     if (RUN.built.includes(i) || RUN.built.length >= q.ans.length) return;
-    SFX.tap(); RUN.built.push(i); rerenderInput();
+    SFX.tap(); RUN.built.push(i); rerenderInput(); guideGlow();
     if (RUN.built.length === q.ans.length) setTimeout(() => answer(RUN.built.map(x => q.tiles[x]).join('')), 250);
   },
   unbuild(el){ if (RUN.locked) return; const i = +el.dataset.i; if (RUN.built[i] == null) return; RUN.built = RUN.built.slice(0, i); rerenderInput(); },

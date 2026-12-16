@@ -74,7 +74,7 @@ async def main():
         # 잘 모르겠어요 → 오늘 강의로 치고 엄마에게 확인 알림
         await s.ev("S.dayOffset = 5; saveLocal(); go('home')")
         lec3 = await s.ev("planLecture(day())")
-        if lec3:
+        if lec3 and not lec3.get('x'):   # 12/16 오늘의 영상(보충)은 "몇 강 봤어"를 안 물어서 여기선 진도 강의만
             k3 = await to_lecture(s); n3 = await s.ev("RUN.b.cur.lec")
             await s.ev(f"(() => {{ document.querySelector('.eye-overlay').remove(); LECW = {{ s:'{k3}', n:{n3}, at:Date.now() - 27 * 60000, opt:false }}; go('lecwait'); }})()")
             await s.click('[data-a="lecdone"]'); await p.wait_for_timeout(150)
@@ -85,7 +85,7 @@ async def main():
         found = False
         for off in range(6, 20):
             await s.ev(f"S.dayOffset = {off}; saveLocal(); go('home')")
-            if await s.ev("planLecture(day())"): found = True; break
+            if await s.ev("(() => { const l = planLecture(day()); return !!(l && !l.x); })()"): found = True; break
             await s.ev(FAST); await p.evaluate(f"({DAY})(0.95)"); await s.ev("window.setTimeout = window.__oST; window.__dur = 350")
         s.expect(found, '강의 날을 못 찾음')
         if found:

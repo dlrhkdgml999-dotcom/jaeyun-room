@@ -111,7 +111,7 @@ async def main():
         s.expect(subj == 'eng,kor,math', f'약한 곳 3자리가 과목을 번갈아 안 고름: {subj}')
         # 밀린 오답이 많아도 약한 곳 자리(3개)는 남는다
         full = await s.ev("(() => { const keep = S.wrong; const t = todayKey(); const extra = []; for (let i = 0; i < 30; i++) { const l = ALL_L.find(l => l.subj==='math'); const q = lessonQ(l); extra.push({ id:'x'+i, subj:'math', q, due:addDays(t,-1), streak:0, misses:1, added:addDays(t,-20), last:addDays(t,-20) }); } S.wrong = [...keep, ...extra]; const r = genReview(10); S.wrong = keep; return [r.length, r.filter(q => q.weak).length, r.filter(q => q.rev).length]; })()")
-        s.expect(full[0] == 10 and full[1] >= 3 and full[2] >= 6, f'오답이 밀렸을 때 복습 판 구성: {full}')
+        s.expect(full[0] == 10 and full[1] >= 3 and full[2] >= 4, f'오답이 밀렸을 때 복습 판 구성: {full}')   # 12/16: 같은 모양은 2개까지라 밀린 오답 자리 6 → 4 이상
         same = await s.ev("(() => { const ws = S.wrong; return genReview(10).filter(q => q.weak).map(q => ws.some(w => w.q.lesson === q.lesson && (w.q.prompt === q.prompt || (feelQ(w.q) && feelQ(q))))); })()")
         s.expect(all(same), f'약한 곳 문제가 같은 발문이 아님: {same}')
         keys = [x['k'] for x in qs]
